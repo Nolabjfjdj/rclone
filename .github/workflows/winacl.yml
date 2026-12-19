@@ -18,30 +18,32 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: go.mod and go.sum are tidy
+      - name: go version
+        run: .github/scripts/winacl-run.sh "go version" go version
+      - name: go mod tidy
         run: |
-          go mod tidy
-          git diff --exit-code go.mod go.sum
-      - name: Upload tidy go.mod and go.sum
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: gomod
-          path: |
-            go.mod
-            go.sum
+          go mod tidy > /tmp/tidy.out 2>&1 || true
+          git diff -- go.mod go.sum > /tmp/tidy.diff
+          .github/scripts/winacl-run.sh "go mod tidy diff" cat /tmp/tidy.out /tmp/tidy.diff
+      - name: Vet (Linux)
+        run: .github/scripts/winacl-run.sh "vet linux" go vet ./cmd/winfspacl/...
+      - name: Vet (Windows cross)
+        run: GOOS=windows GOARCH=amd64 .github/scripts/winacl-run.sh "vet windows" go vet ./cmd/winfspacl/...
       - name: Tests (portable manifest, rclone backend)
-        run: go test -race -count=1 ./cmd/winfspacl/...
-      - name: Build rclone on Linux
-        run: go build -o /dev/null .
+        run: .github/scripts/winacl-run.sh "tests linux" go test -race -count=1 -v ./cmd/winfspacl/...
+      - name: Build rclone for Linux
+        run: .github/scripts/winacl-run.sh "build linux" go build -o /dev/null .
       - name: Build rclone for macOS
-        run: GOOS=darwin GOARCH=arm64 go build -o /dev/null .
-      - name: Cross vet the Windows code
-        run: GOOS=windows GOARCH=amd64 go vet ./cmd/winfspacl/...
+        run: GOOS=darwin GOARCH=arm64 .github/scripts/winacl-run.sh "build darwin" go build -o /dev/null .
+      - name: go.mod and go.sum are committed tidy
+        run: git diff --exit-code -- go.mod go.sum
 
   windows:
     name: Windows with WinFsp
     runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -49,10 +51,23 @@ jobs:
           go-version-file: go.mod
       - name: Install WinFsp
         run: choco install -y winfsp
-      - name: Build rclone
-        run: go build -o rclone.exe .
+      - name: go mod tidy
+        run: go mod tidy >/dev/null 2>&1 || true
+      - name: Vet
+        run: .github/scripts/winacl-run.sh "vet windows" go vet ./cmd/winfspacl/...
       - name: Unit tests
-        run: go test -count=1 -v ./cmd/winfspacl/...
+        run: .github/scripts/winacl-run.sh "tests windows" go test -count=1 -v ./cmd/winfspacl/...
+      - name: Build rclone
+        run: .github/scripts/winacl-run.sh "build rclone.exe" go build -o rclone.exe .
       - name: Integration test with a real drive
         shell: pwsh
-        run: ./cmd/winfspacl/test/integration.ps1 -Rclone ./rclone.exe
+        run: |
+          $out = New-TemporaryFile
+          ./cmd/winfspacl/test/integration.ps1 -Rclone ./rclone.exe *>&1 | Tee-Object -FilePath $out
+          $rc = $LASTEXITCODE
+          $text = (Get-Content $out -Raw)
+          if ($text.Length -gt 55000) { $text = $text.Substring(0, 55000) }
+          $text = $text.Replace('%','%25').Replace("`r",'%0D').Replace("`n",'%0A')
+          $level = if ($rc -ne 0) { 'error' } else { 'notice' }
+          Write-Host "::$level title=integration (exit $rc)::$text"
+          exit $rc
