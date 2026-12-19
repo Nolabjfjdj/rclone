@@ -20,12 +20,16 @@ type genericMapping struct {
 	GenericRead, GenericWrite, GenericExecute, GenericAll uint32
 }
 
+// fileAllAccess is FILE_ALL_ACCESS (STANDARD_RIGHTS_REQUIRED | SYNCHRONIZE |
+// 0x1FF), which golang.org/x/sys/windows does not define.
+const fileAllAccess = 0x001F01FF
+
 // fileGenericMapping is the generic mapping WinFsp uses for files.
 var fileGenericMapping = genericMapping{
 	GenericRead:    windows.FILE_GENERIC_READ,
 	GenericWrite:   windows.FILE_GENERIC_WRITE,
 	GenericExecute: windows.FILE_GENERIC_EXECUTE,
-	GenericAll:     windows.FILE_ALL_ACCESS,
+	GenericAll:     fileAllAccess,
 }
 
 var (

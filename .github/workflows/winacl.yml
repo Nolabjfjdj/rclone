@@ -24,7 +24,7 @@ jobs:
         run: |
           go mod tidy > /tmp/tidy.out 2>&1 || true
           git diff -- go.mod go.sum > /tmp/tidy.diff
-          .github/scripts/winacl-run.sh "go mod tidy diff" cat /tmp/tidy.out /tmp/tidy.diff
+          .github/scripts/winacl-run.sh "go mod tidy diff" sh -c "grep -v '^go: downloading' /tmp/tidy.out; cat /tmp/tidy.diff"
       - name: Vet (Linux)
         run: .github/scripts/winacl-run.sh "vet linux" go vet ./cmd/winfspacl/...
       - name: Vet (Windows cross)
