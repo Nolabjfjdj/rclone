@@ -1,0 +1,58 @@
+name: winacl
+
+# Builds and tests `rclone mountacl` (real Windows ACLs through WinFsp).
+on:
+  push:
+    branches: [winacl]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    name: Linux and macOS builds, portable tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: go.mod and go.sum are tidy
+        run: |
+          go mod tidy
+          git diff --exit-code go.mod go.sum
+      - name: Upload tidy go.mod and go.sum
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gomod
+          path: |
+            go.mod
+            go.sum
+      - name: Tests (portable manifest, rclone backend)
+        run: go test -race -count=1 ./cmd/winfspacl/...
+      - name: Build rclone on Linux
+        run: go build -o /dev/null .
+      - name: Build rclone for macOS
+        run: GOOS=darwin GOARCH=arm64 go build -o /dev/null .
+      - name: Cross vet the Windows code
+        run: GOOS=windows GOARCH=amd64 go vet ./cmd/winfspacl/...
+
+  windows:
+    name: Windows with WinFsp
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install WinFsp
+        run: choco install -y winfsp
+      - name: Build rclone
+        run: go build -o rclone.exe .
+      - name: Unit tests
+        run: go test -count=1 -v ./cmd/winfspacl/...
+      - name: Integration test with a real drive
+        shell: pwsh
+        run: ./cmd/winfspacl/test/integration.ps1 -Rclone ./rclone.exe
