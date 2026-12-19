@@ -49,8 +49,11 @@ var (
 // descriptors it derives when no client token is available.
 func impersonationToken() (windows.Token, error) {
 	tokenOnce.Do(func() {
+		// DuplicateTokenEx needs TOKEN_DUPLICATE on the source token,
+		// which windows.OpenCurrentProcessToken does not request.
 		var primary windows.Token
-		primary, tokenErr = windows.OpenCurrentProcessToken()
+		tokenErr = windows.OpenProcessToken(windows.CurrentProcess(),
+			windows.TOKEN_DUPLICATE|windows.TOKEN_QUERY, &primary)
 		if tokenErr != nil {
 			return
 		}
