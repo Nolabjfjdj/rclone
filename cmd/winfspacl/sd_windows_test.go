@@ -95,9 +95,7 @@ func TestMergePreservesUnmodifiedParts(t *testing.T) {
 	assert.NotContains(t, got, ";WD)", "old ACE replaced")
 
 	// Only the owner is modified: the DACL and group must be preserved.
-	// SetSecurity checks the new owner against the token of the rclone
-	// process (as WinFsp's own helper does), so use the process user,
-	// which is always a valid owner.
+	// Use the process user first.
 	tok, err := windows.OpenCurrentProcessToken()
 	require.NoError(t, err)
 	defer func() { _ = tok.Close() }()
@@ -114,6 +112,15 @@ func TestMergePreservesUnmodifiedParts(t *testing.T) {
 	assert.True(t, owner.Equals(user.User.Sid), "owner changed to the process user")
 	assert.Contains(t, got, "(A;OICI;FA;;;WD)")
 	assert.Contains(t, got, "G:SY")
+
+	// An owner that is not the process user must be accepted too: WinFsp
+	// has already checked WRITE_OWNER for the client.
+	mod, err = sdFromSDDL("O:BU")
+	require.NoError(t, err)
+	got, err = mergeSDDL(current, windows.OWNER_SECURITY_INFORMATION, mod)
+	require.NoError(t, err)
+	assert.Contains(t, got, "O:BU")
+	assert.Contains(t, got, "(A;OICI;FA;;;WD)")
 }
 
 func TestMergeDisableInheritance(t *testing.T) {

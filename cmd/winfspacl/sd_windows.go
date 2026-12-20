@@ -24,6 +24,9 @@ type genericMapping struct {
 // 0x1FF), which golang.org/x/sys/windows does not define.
 const fileAllAccess = 0x001F01FF
 
+// errorInvalidOwner is ERROR_INVALID_OWNER.
+const errorInvalidOwner = windows.Errno(1307)
+
 // fileGenericMapping is the generic mapping WinFsp uses for files.
 var fileGenericMapping = genericMapping{
 	GenericRead:    windows.FILE_GENERIC_READ,
@@ -151,15 +154,55 @@ func autoInheritSDDL(parentSDDL string, created *windows.SECURITY_DESCRIPTOR, is
 // descriptor current, leaving everything else untouched. This is what
 // SetSecurity must do: callers such as the Security tab or icacls send
 // a descriptor holding only the parts they change.
+//
+// The owner is applied here rather than by WinFsp's helper: that helper
+// validates the new owner against the token of the rclone process, which
+// is not the client that made the request. WinFsp has already checked
+// that the client holds WRITE_OWNER on the handle, so the owner is taken
+// as given.
 func mergeSDDL(currentSDDL string, info windows.SECURITY_INFORMATION, modification *windows.SECURITY_DESCRIPTOR) (string, error) {
 	current, err := sdFromSDDL(currentSDDL)
 	if err != nil {
 		return "", err
 	}
-	merged, err := winfsp.SetSecurityDescriptor(current, info, modification)
-	if err != nil {
-		return "", err
+	merged := current
+	if rest := info &^ windows.OWNER_SECURITY_INFORMATION; rest != 0 {
+		native, err := winfsp.SetSecurityDescriptor(current, rest, modification)
+		if err != nil {
+			return "", err
+		}
+		defer func() { _ = winfsp.DeleteSecurityDescriptor(native) }()
+		merged = native
 	}
-	defer func() { _ = winfsp.DeleteSecurityDescriptor(merged) }()
+	if info&windows.OWNER_SECURITY_INFORMATION != 0 {
+		merged, err = withOwner(merged, modification)
+		if err != nil {
+			return "", err
+		}
+	}
 	return merged.String(), nil
+}
+
+// withOwner returns a copy of sd whose owner is the owner of
+// modification. Everything else is preserved.
+func withOwner(sd, modification *windows.SECURITY_DESCRIPTOR) (*windows.SECURITY_DESCRIPTOR, error) {
+	owner, _, err := modification.Owner()
+	if err != nil {
+		return nil, fmt.Errorf("reading new owner: %w", err)
+	}
+	if owner == nil {
+		return nil, errorInvalidOwner
+	}
+	abs, err := sd.ToAbsolute()
+	if err != nil {
+		return nil, fmt.Errorf("converting descriptor to absolute form: %w", err)
+	}
+	if err := abs.SetOwner(owner, false); err != nil {
+		return nil, fmt.Errorf("setting owner: %w", err)
+	}
+	rel, err := abs.ToSelfRelative()
+	if err != nil {
+		return nil, fmt.Errorf("converting descriptor to self-relative form: %w", err)
+	}
+	return rel, nil
 }
