@@ -114,13 +114,16 @@ func (a *aclFS) Open(ref *winfsp.FileSystemRef, name string, createOptions, gran
 		return 0, os.ErrNotExist
 	}
 	innerGrantedAccess := grantedAccess
-	if createOptions&fileDirectoryFile != 0 {
-		// Directory access rights reuse the FILE_READ_DATA,
-		// FILE_WRITE_DATA and FILE_APPEND_DATA bit values. The gofs
-		// adapter interprets those bits as file access modes, so directory
-		// write rights would incorrectly make it open a directory O_WRONLY
-		// or O_RDWR. WinFsp has already checked the original rights against
-		// the ACL; only the access mode used internally by gofs is changed.
+	// Existing directory opens are not guaranteed to carry
+	// FILE_DIRECTORY_FILE in createOptions. Detect the actual object so
+	// directory-specific rights (ADD_FILE, ADD_SUBDIRECTORY, DELETE_CHILD)
+	// are not misinterpreted by gofs as file write-data access.
+	if entry, statErr := a.vfs.Stat(name); statErr == nil && entry.IsDir() {
+		// WinFsp has already checked the original grantedAccess against
+		// the stored Windows ACL. gofs only needs a readable directory
+		// handle for enumeration; retain the other rights for WinFsp's
+		// handle-level operations, but remove the file-write bits before
+		// gofs translates them into O_WRONLY/O_RDWR.
 		innerGrantedAccess &^= windows.FILE_WRITE_DATA | windows.FILE_APPEND_DATA
 	}
 	h, err := a.innerFS.Open(ref, name, createOptions, innerGrantedAccess, info)
