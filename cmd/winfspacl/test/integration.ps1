@@ -47,8 +47,9 @@ $script:mountCount = 0
 function Start-Mount([string]$Mountpoint, [string]$Probe) {
     $script:mountCount++
     $log = Join-Path $work "mount-$script:mountCount.log"
+    # Start-Process does not quote array items: the volume name has a space.
     $argList = @('mountacl', 'espace-crypt:', $Mountpoint, '--config', $conf,
-        '--vfs-cache-mode', 'full', '--volname', 'Espace documentaire', '-vv', '--log-file', $log)
+        '--vfs-cache-mode', 'full', '--volname', '"Espace documentaire"', '-vv', '--log-file', $log)
     $stdout = Join-Path $work "mount-$script:mountCount.stdout"
     $stderr = Join-Path $work "mount-$script:mountCount.stderr"
     $p = Start-Process -FilePath $Rclone -ArgumentList $argList -PassThru -WindowStyle Hidden `
