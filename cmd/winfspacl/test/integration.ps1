@@ -49,10 +49,21 @@ function Start-Mount([string]$Mountpoint, [string]$Probe) {
     $log = Join-Path $work "mount-$script:mountCount.log"
     $argList = @('mountacl', 'espace-crypt:', $Mountpoint, '--config', $conf,
         '--vfs-cache-mode', 'full', '--volname', 'Espace documentaire', '-vv', '--log-file', $log)
-    $p = Start-Process -FilePath $Rclone -ArgumentList $argList -PassThru -WindowStyle Hidden
+    $stdout = Join-Path $work "mount-$script:mountCount.stdout"
+    $stderr = Join-Path $work "mount-$script:mountCount.stderr"
+    $p = Start-Process -FilePath $Rclone -ArgumentList $argList -PassThru -WindowStyle Hidden `
+        -RedirectStandardOutput $stdout -RedirectStandardError $stderr
     $deadline = (Get-Date).AddSeconds(60)
     while ((Get-Date) -lt $deadline -and -not (Test-Path -LiteralPath $Probe)) {
-        if ($p.HasExited) { throw "rclone exited early with code $($p.ExitCode), see $log" }
+        if ($p.HasExited) {
+            # A Go panic or a usage error goes to stderr, not to --log-file.
+            Start-Sleep -Milliseconds 500
+            foreach ($f in @($stderr, $stdout, $log)) {
+                Write-Host "--- $(Split-Path $f -Leaf) (first 80 lines)"
+                if (Test-Path $f) { Get-Content $f -TotalCount 80 | Write-Host }
+            }
+            throw "rclone exited early with code $($p.ExitCode), see $log"
+        }
         Start-Sleep -Milliseconds 500
     }
     if (-not (Test-Path -LiteralPath $Probe)) { throw "mount did not appear, see $log" }
