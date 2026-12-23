@@ -44,8 +44,9 @@ type Backend interface {
 }
 
 type Principal struct {
-	User   string   `json:"user"`
-	Groups []string `json:"groups"`
+	User     string   `json:"user"`
+	Groups   []string `json:"groups"`
+	DenyOnly []string `json:"denyOnly,omitempty"`
 }
 
 type file struct {
@@ -159,6 +160,7 @@ func (s *Store) Principal() *Principal {
 	}
 	p := *s.principal
 	p.Groups = append([]string(nil), s.principal.Groups...)
+	p.DenyOnly = append([]string(nil), s.principal.DenyOnly...)
 	return &p
 }
 
@@ -171,6 +173,7 @@ func (s *Store) SetPrincipal(p Principal) {
 	}
 	copy := p
 	copy.Groups = append([]string(nil), p.Groups...)
+	copy.DenyOnly = append([]string(nil), p.DenyOnly...)
 	s.principal = &copy
 	s.principalDirty = true
 }
@@ -253,7 +256,7 @@ func (s *Store) apply(m map[string]string, o op) {
 func (s *Store) Dirty() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return len(s.pending) > 0
+	return len(s.pending) > 0 || s.principalDirty
 }
 
 // Flush persists pending changes. If another writer changed the manifest
@@ -275,6 +278,7 @@ func (s *Store) Flush(ctx context.Context) error {
 		if s.principal != nil {
 			p := *s.principal
 			p.Groups = append([]string(nil), s.principal.Groups...)
+			p.DenyOnly = append([]string(nil), s.principal.DenyOnly...)
 			principal = &p
 		}
 		data, err := json.Marshal(file{Version: formatVersion, Generation: gen, Principal: principal, Entries: s.entries})
