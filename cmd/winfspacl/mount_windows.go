@@ -82,8 +82,15 @@ func mount(VFS *vfs.VFS, mountpoint string, opt *mountlib.Options) (<-chan error
 	if err != nil {
 		return nil, nil, "", fmt.Errorf("loading ACL manifest: %w", err)
 	}
+	principal, err := currentPrincipal()
+	if err != nil {
+		return nil, nil, "", fmt.Errorf("capturing Windows mount identity: %w", err)
+	}
+	store.SetPrincipal(principal)
 	if _, ok := store.Get("/"); !ok {
 		store.Set("/", defaultRootSDDL)
+	}
+	if store.Dirty() {
 		if err := store.Flush(ctx); err != nil {
 			return nil, nil, "", fmt.Errorf("writing ACL manifest: %w", err)
 		}
